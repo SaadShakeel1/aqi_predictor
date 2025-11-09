@@ -1,12 +1,7 @@
-"""
-Streamlit App for AQI Prediction - 3-Day Forecast Dashboard
-Uses historical data to forecast pollutants, then predicts AQI using trained models
-"""
 import streamlit as st
 from dotenv import load_dotenv
 import pandas as pd
 
-# Load environment variables
 load_dotenv()
 import joblib
 from pathlib import Path
@@ -16,21 +11,17 @@ import matplotlib.pyplot as plt
 import numpy as np
 warnings.filterwarnings('ignore')
 
-# Import AQI alert system
 try:
     from src.components.aqi_alerts import check_aqi_alerts, AQIALertSystem
     ALERTS_AVAILABLE = True
 except ImportError:
     ALERTS_AVAILABLE = False
 
-# Try to import SHAP
 try:
     import shap
     SHAP_AVAILABLE = True
 except ImportError:
     SHAP_AVAILABLE = False
-
-# Page configuration
 st.set_page_config(
     page_title="AQI Forecast",
     page_icon="🌬️",
@@ -38,7 +29,6 @@ st.set_page_config(
     initial_sidebar_state="collapsed"
 )
 
-# Custom CSS
 st.markdown("""
     <style>
     .main-header {
@@ -71,14 +61,9 @@ st.markdown("""
     </style>
 """, unsafe_allow_html=True)
 
-# Configuration
 MODEL_DIR = Path("models")
-CLASSIFIER_PATH = MODEL_DIR / "final_classifier.pkl"
-REGRESSOR_PATH = MODEL_DIR / "final_regressor.pkl"
-SCALER_PATH = MODEL_DIR / "scaler.pkl"
-REG_SCALER_PATH = MODEL_DIR / "reg_scaler.pkl"
+NOTEBOOK_MODEL_DIR = Path("notebook/models")
 
-# AQI category mapping
 AQI_CATEGORIES = {
     1: {"name": "Good", "color": "aqi-good", "range": "0-50", "description": "Air quality is satisfactory"},
     2: {"name": "Satisfactory", "color": "aqi-satisfactory", "range": "51-100", "description": "Acceptable air quality"},
@@ -92,8 +77,6 @@ INV_CLASS_MAP = {v: k for k, v in CLASS_MAP.items()}
 
 @st.cache_resource
 def load_models():
-    """Load all trained models and scalers from Model Registry or local storage"""
-    # Try Model Registry first
     try:
         from src.components.model_registry import ModelRegistry
         registry = ModelRegistry(use_mlflow=False)  # Use local registry
@@ -108,103 +91,114 @@ def load_models():
     except Exception as e:
         pass  # Fallback to local files
     
-    # Fallback to local files
     missing_files = []
-    if not CLASSIFIER_PATH.exists():
+    
+    classifier_path = None
+    regressor_path = None
+    scaler_path = None
+    reg_scaler_path = None
+    
+    if (MODEL_DIR / "final_classifier.pkl").exists():
+        classifier_path = MODEL_DIR / "final_classifier.pkl"
+    elif (NOTEBOOK_MODEL_DIR / "final_classifier.pkl").exists():
+        classifier_path = NOTEBOOK_MODEL_DIR / "final_classifier.pkl"
+    else:
         missing_files.append("final_classifier.pkl")
-    if not REGRESSOR_PATH.exists():
+    
+    if (MODEL_DIR / "final_regressor.pkl").exists():
+        regressor_path = MODEL_DIR / "final_regressor.pkl"
+    elif (NOTEBOOK_MODEL_DIR / "final_regressor.pkl").exists():
+        regressor_path = NOTEBOOK_MODEL_DIR / "final_regressor.pkl"
+    else:
         missing_files.append("final_regressor.pkl")
-    if not SCALER_PATH.exists():
+    
+    if (MODEL_DIR / "scaler.pkl").exists():
+        scaler_path = MODEL_DIR / "scaler.pkl"
+    elif (NOTEBOOK_MODEL_DIR / "scaler.pkl").exists():
+        scaler_path = NOTEBOOK_MODEL_DIR / "scaler.pkl"
+    else:
         missing_files.append("scaler.pkl")
-    if not REG_SCALER_PATH.exists():
+    
+    if (MODEL_DIR / "reg_scaler.pkl").exists():
+        reg_scaler_path = MODEL_DIR / "reg_scaler.pkl"
+    elif (NOTEBOOK_MODEL_DIR / "reg_scaler.pkl").exists():
+        reg_scaler_path = NOTEBOOK_MODEL_DIR / "reg_scaler.pkl"
+    else:
         missing_files.append("reg_scaler.pkl")
     
     if missing_files:
         return None, None, None, None
     
     try:
-        classifier = joblib.load(CLASSIFIER_PATH)
-        regressor = joblib.load(REGRESSOR_PATH)
-        scaler = joblib.load(SCALER_PATH)
-        reg_scaler = joblib.load(REG_SCALER_PATH)
+        classifier = joblib.load(classifier_path)
+        regressor = joblib.load(regressor_path)
+        scaler = joblib.load(scaler_path)
+        reg_scaler = joblib.load(reg_scaler_path)
         return classifier, regressor, scaler, reg_scaler
     except Exception as e:
+        error_msg = str(e)
+        if "BitGenerator" in error_msg or "numpy.random" in error_msg:
+            import logging
+            logging.error(f"Model compatibility issue: Models were saved with different numpy version. Please retrain models.")
+        else:
+            import logging
+            logging.error(f"Error loading models: {e}")
         return None, None, None, None
 
 @st.cache_data
 def load_historical_data(use_hopsworks=False):
-    """Load historical data from Feature Store or CSV fallback"""
     try:
-        # Try Feature Store first
         from src.components.feature_store import FeatureStore
         fs = FeatureStore(use_hopsworks=use_hopsworks)
-        
         df = fs.get_features()
         if not df.empty:
             df = df.sort_values("datetime").reset_index(drop=True)
             return df
         
-        # Fallback to raw data CSV
-        csv_path = Path("data/merged_aqi_data.csv")
-        if csv_path.exists():
-            df = pd.read_csv(csv_path, parse_dates=["datetime"])
-            df = df.sort_values("datetime").reset_index(drop=True)
-            return df
+        csv_paths = [
+            Path("notebook/data/merged_aqi_data.csv"),
+            Path("data/merged_aqi_data.csv")
+        ]
+        for csv_path in csv_paths:
+            if csv_path.exists():
+                df = pd.read_csv(csv_path, parse_dates=["datetime"])
+                df = df.sort_values("datetime").reset_index(drop=True)
+                return df
         return pd.DataFrame()
     except Exception as e:
         return pd.DataFrame()
 
 def calculate_aqi_change_rate(df):
-    """Calculate AQI change rate (hourly difference)"""
     if 'ow_aqi' not in df.columns or len(df) < 2:
         return df
     
     df = df.sort_values('datetime').reset_index(drop=True)
-    
-    # Calculate change rate (difference from previous hour)
-    df['aqi_change_rate'] = df['ow_aqi'].diff()
-    
-    # Fill first row with 0 (no previous value)
-    df['aqi_change_rate'] = df['aqi_change_rate'].fillna(0)
-    
-    # Calculate percentage change rate
+    df['aqi_change_rate'] = df['ow_aqi'].diff().fillna(0)
     df['aqi_change_rate_pct'] = (df['ow_aqi'].pct_change() * 100).fillna(0)
-    
     return df
 
 def forecast_pollutants(historical_df, hours=72):
-    """
-    Forecast future pollutant values using historical patterns and time series methods
-    Uses the model's understanding of temporal patterns to predict pollutants
-    """
     if historical_df.empty:
         return pd.DataFrame()
     
     now = datetime.now()
     forecast_data = []
-    
-    # Get recent data for pattern analysis (last 2 weeks for better patterns)
-    recent_data = historical_df.tail(336).copy()  # Last 2 weeks (14 days * 24 hours)
+    recent_data = historical_df.tail(336).copy()
     
     if recent_data.empty:
         return pd.DataFrame()
     
-    # Calculate AQI change rate for historical data
     if 'ow_aqi' in recent_data.columns:
         recent_data = calculate_aqi_change_rate(recent_data)
     
-    # Extract temporal features from historical data
     recent_data['hour'] = recent_data['datetime'].dt.hour
     recent_data['day_of_week'] = recent_data['datetime'].dt.dayofweek
     recent_data['month'] = recent_data['datetime'].dt.month
     
-    # Pollutant columns to forecast
     pollutant_cols = ['co', 'no', 'no2', 'o3', 'so2', 'pm2_5', 'pm10', 'nh3']
     
-    # Generate forecast for next 72 hours
     for i in range(hours):
         forecast_time = now + timedelta(hours=i)
-        # Convert to pandas Timestamp for dayofweek access
         forecast_time_pd = pd.Timestamp(forecast_time)
         hour = forecast_time_pd.hour
         day_of_week = forecast_time_pd.dayofweek
@@ -212,42 +206,33 @@ def forecast_pollutants(historical_df, hours=72):
         
         forecast_row = {'datetime': forecast_time}
         
-        # For each pollutant, use multiple forecasting strategies
         for col in pollutant_cols:
             if col not in recent_data.columns:
                 forecast_row[col] = 0
                 continue
             
-            # Strategy 1: Match by hour and day of week (weekly pattern)
             similar = recent_data[
                 (recent_data['hour'] == hour) & 
                 (recent_data['day_of_week'] == day_of_week)
             ]
             
             if len(similar) < 3:
-                # Strategy 2: Match by hour only (daily pattern)
                 similar = recent_data[recent_data['hour'] == hour]
             
             if len(similar) < 3:
-                # Strategy 3: Use all recent data
                 similar = recent_data
             
-            # Use weighted average: more weight to recent data
             if len(similar) > 0:
-                # Calculate trend (simple linear trend from last 24 hours)
                 last_24h = recent_data.tail(24)
                 if len(last_24h) > 1:
                     trend = (last_24h[col].iloc[-1] - last_24h[col].iloc[0]) / len(last_24h)
                     base_value = similar[col].median()
-                    # Apply trend with decay (trend weakens over time)
-                    forecast_value = base_value + (trend * i * 0.5)  # Decay factor
+                    forecast_value = base_value + (trend * i * 0.5)
                 else:
                     forecast_value = similar[col].median()
                 
-                # Ensure non-negative
                 forecast_value = max(0, forecast_value)
             else:
-                # Fallback to overall median
                 forecast_value = recent_data[col].median() if len(recent_data) > 0 else 0
             
             forecast_row[col] = forecast_value
@@ -270,30 +255,21 @@ def get_aqi_category(aqi_value):
         return 5
 
 def predict_aqi_batch(features_df, classifier, regressor, scaler, reg_scaler):
-    """Make predictions for a batch of features using trained models"""
-    # Prepare features in correct order (as used in training)
     feature_cols = ['co', 'no', 'no2', 'o3', 'so2', 'pm2_5', 'pm10', 'nh3', 'year', 'month', 'day', 'hour']
-    
-    # Extract features
     X = features_df[feature_cols].values
     
-    # Classification predictions
     X_scaled = scaler.transform(X)
     class_preds = classifier.predict(X_scaled)
-    class_probas = classifier.predict_proba(X_scaled) if hasattr(classifier, "predict_proba") else None
     
-    # Regression predictions
     X_reg_scaled = reg_scaler.transform(X)
     reg_preds = regressor.predict(X_reg_scaled)
     
-    # Create results dataframe
     results = features_df[['datetime']].copy()
     results['predicted_aqi'] = reg_preds
     results['aqi_category'] = [get_aqi_category(aqi) for aqi in reg_preds]
     results['predicted_class'] = [INV_CLASS_MAP[int(cp)] for cp in class_preds]
     results['category_name'] = [AQI_CATEGORIES[cat]["name"] for cat in results['aqi_category']]
     
-    # Add pollutant values for display
     for col in ['co', 'no', 'no2', 'o3', 'so2', 'pm2_5', 'pm10', 'nh3']:
         if col in features_df.columns:
             results[col] = features_df[col].values
@@ -333,25 +309,24 @@ def create_chart(results_df):
     return fig
 
 def main():
-    # Load models
     classifier, regressor, scaler, reg_scaler = load_models()
     if classifier is None:
-        st.error("Models not found.")
+        st.error("Models not found or incompatible. Please retrain models by running:")
+        st.code("python src\\pipeline\\training_pipeline.py", language="bash")
+        st.info("Models should be in either `models/` or `notebook/models/` directory")
+        st.warning("If models exist but fail to load, they may have been saved with a different numpy version. Retraining will fix this.")
         st.stop()
     
-    # Load historical data
     historical_df = load_historical_data(use_hopsworks=True)
     if historical_df.empty:
         st.error("No data available.")
         st.stop()
     
-    # Generate forecast
     forecast_pollutants_df = forecast_pollutants(historical_df, hours=72)
     if forecast_pollutants_df.empty:
         st.error("Could not generate forecast.")
         st.stop()
     
-    # Prepare features
     forecast_pollutants_df['year'] = forecast_pollutants_df['datetime'].dt.year
     forecast_pollutants_df['month'] = forecast_pollutants_df['datetime'].dt.month
     forecast_pollutants_df['day'] = forecast_pollutants_df['datetime'].dt.day
@@ -363,32 +338,32 @@ def main():
             forecast_pollutants_df[col] = 0
         forecast_pollutants_df[col] = forecast_pollutants_df[col].fillna(0)
     
-    # Calculate AQI change rate for forecast
-    # First, we need to predict initial AQI to calculate change rate
-    # For now, use historical average change rate pattern
     if 'aqi_change_rate' not in forecast_pollutants_df.columns:
-        # Get historical change rate pattern
         historical_with_aqi = historical_df.copy()
         if 'ow_aqi' in historical_with_aqi.columns:
             historical_with_aqi = calculate_aqi_change_rate(historical_with_aqi)
-            # Use average change rate by hour
             historical_with_aqi['hour'] = historical_with_aqi['datetime'].dt.hour
             avg_change_rate = historical_with_aqi.groupby('hour')['aqi_change_rate'].mean().to_dict()
-            
-            # Apply pattern to forecast
             forecast_pollutants_df['aqi_change_rate'] = forecast_pollutants_df['hour'].map(avg_change_rate).fillna(0)
         else:
             forecast_pollutants_df['aqi_change_rate'] = 0
     
-    # Predict AQI
     forecast_results = predict_aqi_batch(forecast_pollutants_df, classifier, regressor, scaler, reg_scaler)
     
-    # Update AQI change rate based on actual predictions
+    if 'datetime' in forecast_results.columns:
+        if 'year' not in forecast_results.columns:
+            forecast_results['year'] = forecast_results['datetime'].dt.year
+        if 'month' not in forecast_results.columns:
+            forecast_results['month'] = forecast_results['datetime'].dt.month
+        if 'day' not in forecast_results.columns:
+            forecast_results['day'] = forecast_results['datetime'].dt.day
+        if 'hour' not in forecast_results.columns:
+            forecast_results['hour'] = forecast_results['datetime'].dt.hour
+    
     forecast_results = forecast_results.sort_values('datetime').reset_index(drop=True)
     forecast_results['aqi_change_rate'] = forecast_results['predicted_aqi'].diff().fillna(0)
     forecast_results['aqi_change_rate_pct'] = (forecast_results['predicted_aqi'].pct_change() * 100).fillna(0)
     
-    # Filter to next 3 days
     now = datetime.now()
     end_time = now + timedelta(hours=72)
     forecast_results = forecast_results[
@@ -440,7 +415,7 @@ def main():
             forecast_aqi_values = forecast_results['predicted_aqi'].tolist()
             
             # Check for alerts
-            alerts_triggered = check_aqi_alerts(current_aqi_value, forecast_aqi_values)
+            alerts_triggered = check_aqi_alerts(current_aqi_value, timestamp=datetime.now())
             
             if alerts_triggered:
                 alert_system = AQIALertSystem()
@@ -448,25 +423,26 @@ def main():
                 # Display active alerts
                 st.markdown("#### 🚨 Active Alerts")
                 for alert in alerts_triggered:
-                    alert_color = '#ff0000' if alert.level.value >= 3 else '#ff6600'
+                    # AlertLevel enum values are strings, so check by name
+                    is_severe = alert.alert_level.name in ['HIGH', 'CRITICAL']
+                    alert_color = '#ff0000' if is_severe else '#ff6600'
                     st.markdown(f"""
                     <div style="background: linear-gradient(135deg, {alert_color}15 0%, {alert_color}25 100%);
                                 padding: 1rem; border-radius: 10px; border-left: 5px solid {alert_color};
                                 margin-bottom: 1rem;">
                         <h5 style="margin: 0 0 0.5rem 0; color: {alert_color}; font-size: 1.1rem;">
-                            {alert.level.name.replace('_', ' ').title()}
+                            {alert.alert_level.name.replace('_', ' ').title()}
                         </h5>
                         <p style="margin: 0; color: #333; font-size: 0.9rem;">
-                            <strong>Rule:</strong> {alert.rule.description}<br>
-                            <strong>Current AQI:</strong> {alert.triggered_value:.0f}<br>
-                            <strong>Threshold:</strong> {alert.rule.threshold}<br>
-                            <strong>Triggered at:</strong> {alert.triggered_at.strftime('%Y-%m-%d %H:%M:%S')}
+                            <strong>Rule:</strong> {alert.rule_name}<br>
+                            <strong>Current AQI:</strong> {alert.aqi_value:.0f}<br>
+                            <strong>Message:</strong> {alert.message}<br>
+                            <strong>Triggered at:</strong> {alert.timestamp.strftime('%Y-%m-%d %H:%M:%S')}
                         </p>
                     </div>
                     """, unsafe_allow_html=True)
                     
-                    # Add health recommendations
-                    if alert.level.value >= 3:  # Severe or higher
+                    if alert.alert_level.name in ['HIGH', 'CRITICAL']:
                         st.warning("⚠️ **Health Recommendations:**")
                         st.write("• Avoid outdoor activities, especially for sensitive groups")
                         st.write("• Keep windows closed and use air purifiers indoors")
@@ -478,7 +454,6 @@ def main():
         except Exception as e:
             st.error(f"Error checking AQI alerts: {str(e)}")
     
-    # Health Alerts Section (Original)
     high_aqi_periods = forecast_results[forecast_results['aqi_category'] >= 4]
     if not high_aqi_periods.empty:
         st.markdown("### ⚠️ Health Alerts")
@@ -495,7 +470,6 @@ def main():
         </div>
         """, unsafe_allow_html=True)
         
-        # Show worst periods
         worst_periods = high_aqi_periods.nlargest(3, 'predicted_aqi')
         st.markdown("**Worst Periods:**")
         for idx, row in worst_periods.iterrows():
@@ -512,20 +486,18 @@ def main():
             </div>
             """, unsafe_allow_html=True)
     
-    # Pollutant Cards
     st.markdown("### Current Pollutant Levels")
     pollutant_cols = ['pm2_5', 'pm10', 'no2', 'so2', 'co', 'o3']
     pollutant_names = {'pm2_5': 'PM2.5', 'pm10': 'PM10', 'no2': 'NO₂', 'so2': 'SO₂', 'co': 'CO', 'o3': 'O₃'}
-    pollutant_units = {'pm2_5': 'µg/m³', 'pm10': 'µg/m³', 'no2': 'µg/m³', 'so2': 'µg/m³', 'co': 'mg/m³', 'o3': 'µg/m³'}
+    pollutant_units = {'pm2_5': 'µg/m³', 'pm10': 'µg/m³', 'no2': 'µg/m³', 'so2': 'µg/m³', 'co': 'µg/m³', 'o3': 'µg/m³'}
     
-    # Pollutant safety thresholds (WHO guidelines)
     pollutant_thresholds = {
-        'pm2_5': 25,  # µg/m³ (24-hour mean)
-        'pm10': 50,   # µg/m³ (24-hour mean)
-        'no2': 25,    # µg/m³ (24-hour mean)
-        'so2': 20,    # µg/m³ (24-hour mean)
-        'co': 10,     # mg/m³ (24-hour mean)
-        'o3': 100     # µg/m³ (8-hour mean)
+        'pm2_5': 25,
+        'pm10': 50,
+        'no2': 25,
+        'so2': 20,
+        'co': 10000,
+        'o3': 100
     }
     
     cols = st.columns(6)
@@ -537,6 +509,7 @@ def main():
             threshold = pollutant_thresholds.get(col_name, float('inf'))
             
             # Determine if pollutant is high
+            # CO is in µg/m³ in the data, threshold is 10000 µg/m³ (10 mg/m³ WHO guideline)
             is_high = value > threshold
             card_color = '#ffcccc' if is_high else 'white'
             border_color = '#ff0000' if is_high else 'transparent'
@@ -558,13 +531,11 @@ def main():
     
     st.markdown("<br>", unsafe_allow_html=True)
     
-    # 3-Day Forecast Cards
     st.markdown("### 3-Day Forecast")
     forecast_results['date'] = forecast_results['datetime'].dt.date
     forecast_results['hour'] = forecast_results['datetime'].dt.hour
     unique_dates = sorted(forecast_results['date'].unique())[:3]
     
-    # Create 3 columns for 3 day cards
     day_cols = st.columns(3)
     
     for idx, date in enumerate(unique_dates):
@@ -575,7 +546,6 @@ def main():
         day_color = get_aqi_color(avg_aqi)
         
         with day_cols[idx]:
-            # Day Card
             st.markdown(f"""
             <div style="background: white; padding: 1.5rem; border-radius: 15px; 
                         box-shadow: 0 4px 6px rgba(0,0,0,0.1); margin-bottom: 1rem; border-top: 4px solid {day_color};">
@@ -618,7 +588,6 @@ def main():
                     </div>
                     """, unsafe_allow_html=True)
             
-            # Day chart
             fig, ax = plt.subplots(figsize=(4, 2.5))
             ax.plot(day_data['hour'], day_data['predicted_aqi'], 
                      linewidth=2, color=day_color, marker='o', markersize=3)
@@ -633,35 +602,153 @@ def main():
             st.pyplot(fig)
             plt.close()
     
-    # Feature Importance Section
     st.markdown("<br>", unsafe_allow_html=True)
     st.markdown("### Feature Importance Analysis")
     
     if SHAP_AVAILABLE:
         try:
-            # Get sample data for SHAP
             sample_data = forecast_results.iloc[:5].copy()
             feature_cols = ['co', 'no', 'no2', 'o3', 'so2', 'pm2_5', 'pm10', 'nh3', 'year', 'month', 'day', 'hour']
             
-            # Prepare features
+            missing_cols = [col for col in feature_cols if col not in sample_data.columns]
+            if missing_cols:
+                if 'forecast_pollutants_df' in locals() and not forecast_pollutants_df.empty:
+                    for col in missing_cols:
+                        if col in forecast_pollutants_df.columns:
+                            sample_data[col] = forecast_pollutants_df[col].iloc[:len(sample_data)].values
+                else:
+                    if 'datetime' in sample_data.columns:
+                        if 'year' in missing_cols:
+                            sample_data['year'] = sample_data['datetime'].dt.year
+                        if 'month' in missing_cols:
+                            sample_data['month'] = sample_data['datetime'].dt.month
+                        if 'day' in missing_cols:
+                            sample_data['day'] = sample_data['datetime'].dt.day
+                        if 'hour' in missing_cols:
+                            sample_data['hour'] = sample_data['datetime'].dt.hour
+            
+            for col in feature_cols:
+                if col not in sample_data.columns:
+                    if col in ['year', 'month', 'day', 'hour'] and 'datetime' in sample_data.columns:
+                        if col == 'year':
+                            sample_data[col] = sample_data['datetime'].dt.year
+                        elif col == 'month':
+                            sample_data[col] = sample_data['datetime'].dt.month
+                        elif col == 'day':
+                            sample_data[col] = sample_data['datetime'].dt.day
+                        elif col == 'hour':
+                            sample_data[col] = sample_data['datetime'].dt.hour
+                    else:
+                        sample_data[col] = 0
+            
             X_sample = sample_data[feature_cols].values
             X_scaled = scaler.transform(X_sample)
             
             # Create SHAP explainer
             with st.spinner("Computing SHAP values..."):
-                explainer = shap.TreeExplainer(classifier)
-                shap_values = explainer.shap_values(X_scaled[:5])
+                try:
+                    # Try to fix XGBoost model base_score if it's corrupted
+                    if hasattr(classifier, 'get_booster'):
+                        try:
+                            # For XGBoost, try to fix base_score if it's a string
+                            booster = classifier.get_booster()
+                            config = booster.save_config()
+                            import json
+                            config_dict = json.loads(config)
+                            if 'learner' in config_dict and 'learner_model_param' in config_dict['learner']:
+                                base_score = config_dict['learner']['learner_model_param'].get('base_score', '0.5')
+                                if isinstance(base_score, str) and '[' in base_score:
+                                    # base_score is corrupted (string array), set to default
+                                    config_dict['learner']['learner_model_param']['base_score'] = '0.5'
+                                    booster.load_config(json.dumps(config_dict))
+                        except:
+                            pass  # If fix fails, continue with original model
+                    
+                    # For XGBoost and tree-based models, use TreeExplainer
+                    # Use unscaled data for TreeExplainer (it handles scaling internally)
+                    explainer = shap.TreeExplainer(classifier)
+                    # Use original unscaled features for SHAP (TreeExplainer works better with original scale)
+                    shap_values = explainer.shap_values(X_sample[:5])
+                except Exception as e:
+                    # If TreeExplainer fails due to model issues, use model feature importance
+                    error_msg = str(e)
+                    if 'could not convert string to float' in error_msg or 'base_score' in error_msg:
+                        # Model has corrupted base_score - use feature importance instead
+                        raise ValueError("Model configuration issue - using feature importance instead")
+                    else:
+                        # Other error - try with scaled data
+                        try:
+                            explainer = shap.TreeExplainer(classifier)
+                            shap_values = explainer.shap_values(X_scaled[:5])
+                        except:
+                            raise ValueError("SHAP computation failed, will use model feature importance")
             
-            # Feature importance plot
             col1, col2 = st.columns(2)
             
             with col1:
                 st.markdown("**Feature Importance (Summary)**")
-                # Get mean absolute SHAP values
-                if isinstance(shap_values, list):
-                    mean_shap = np.abs(shap_values[0]).mean(0)
-                else:
-                    mean_shap = np.abs(shap_values).mean(0)
+                try:
+                    if isinstance(shap_values, list):
+                        # Multi-class: SHAP returns list of arrays (one per class)
+                        if len(shap_values) > 0:
+                            # Check if it's a list of arrays or list of lists
+                            if isinstance(shap_values[0], np.ndarray):
+                                # List of numpy arrays - average across classes
+                                shap_arrays = [np.array(sv, dtype=float) for sv in shap_values]
+                                # Take absolute values and average across all classes and samples
+                                if shap_arrays[0].ndim == 2:
+                                    # Shape: (samples, features) per class
+                                    mean_shap = np.mean([np.abs(arr).mean(0) for arr in shap_arrays], axis=0)
+                                else:
+                                    # Shape: (features,) per class
+                                    mean_shap = np.mean([np.abs(arr) for arr in shap_arrays], axis=0)
+                            elif isinstance(shap_values[0], (list, tuple)):
+                                # List of lists - convert first to array
+                                shap_array = np.array(shap_values[0], dtype=float)
+                                if shap_array.ndim == 2:
+                                    mean_shap = np.abs(shap_array).mean(0)
+                                else:
+                                    mean_shap = np.abs(shap_array)
+                            else:
+                                # Single value per class - use first
+                                shap_array = np.array(shap_values[0], dtype=float)
+                                mean_shap = np.abs(shap_array).mean(0) if shap_array.ndim > 0 else np.abs(shap_array)
+                        else:
+                            raise ValueError("Empty SHAP values list")
+                    elif isinstance(shap_values, np.ndarray):
+                        # Already a numpy array
+                        if shap_values.ndim == 3:
+                            # 3D array: (samples, classes, features) - average across samples and classes
+                            mean_shap = np.abs(shap_values).mean(axis=(0, 1))
+                        elif shap_values.ndim == 2:
+                            # 2D array: (samples, features) - average across samples
+                            mean_shap = np.abs(shap_values).mean(0)
+                        else:
+                            # 1D array
+                            mean_shap = np.abs(shap_values)
+                    else:
+                        # Try to convert to numpy array
+                        shap_array = np.array(shap_values, dtype=float)
+                        if shap_array.ndim > 1:
+                            mean_shap = np.abs(shap_array).mean(0)
+                        else:
+                            mean_shap = np.abs(shap_array)
+                    
+                    if mean_shap.ndim > 1:
+                        mean_shap = mean_shap.flatten()
+                    if len(mean_shap) != len(feature_cols):
+                        if len(mean_shap) > len(feature_cols):
+                            mean_shap = mean_shap[:len(feature_cols)]
+                        else:
+                            padded = np.zeros(len(feature_cols))
+                            padded[:len(mean_shap)] = mean_shap
+                            mean_shap = padded
+                except Exception as e:
+                    st.warning(f"Error processing SHAP values: {str(e)}")
+                    if hasattr(classifier, 'feature_importances_'):
+                        mean_shap = classifier.feature_importances_
+                    else:
+                        raise
                 
                 feature_importance_df = pd.DataFrame({
                     'Feature': feature_cols,
@@ -691,8 +778,11 @@ def main():
                     """, unsafe_allow_html=True)
         
         except Exception as e:
-            st.warning(f"SHAP computation failed: {str(e)}")
-            # Fallback to model feature importance
+            error_msg = str(e)
+            if "feature importance" in error_msg.lower() or "Model configuration" in error_msg:
+                st.info("ℹ️ Using model feature importance (SHAP unavailable due to model configuration)")
+            else:
+                st.warning(f"SHAP computation failed: {str(e)}. Using model feature importance instead.")
             if hasattr(classifier, 'feature_importances_'):
                 feature_importance = classifier.feature_importances_
                 feature_names = feature_cols

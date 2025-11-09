@@ -7,13 +7,18 @@ from dotenv import load_dotenv
 from src.logger import logging
 from src.exception import CustomException
 
-# Load environment variables
 load_dotenv()
 
-# Configuration from environment variables
-LAT = float(os.getenv("LATITUDE", "24.8607"))
-LON = float(os.getenv("LONGITUDE", "67.0011"))
-OPENWEATHER_KEY = os.getenv("OPENWEATHER_API_KEY", "")
+try:
+    from config import LATITUDE, LONGITUDE, OPENWEATHER_API_KEY
+    LAT = LATITUDE
+    LON = LONGITUDE
+    OPENWEATHER_KEY = OPENWEATHER_API_KEY
+except ImportError:
+    LAT = float(os.getenv("LATITUDE", "24.8607"))
+    LON = float(os.getenv("LONGITUDE", "67.0011"))
+    OPENWEATHER_KEY = os.getenv("OPENWEATHER_API_KEY", "")
+
 if not OPENWEATHER_KEY:
     raise ValueError("OPENWEATHER_API_KEY environment variable is required. Please set it in .env file")
 

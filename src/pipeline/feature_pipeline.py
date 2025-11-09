@@ -1,13 +1,8 @@
-"""
-Feature Pipeline
-Fetches raw data, computes features, and stores in Feature Store
-"""
 import sys
 import pandas as pd
 from datetime import date, timedelta
 from pathlib import Path
 
-# Add parent directory to path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from src.components.data_ingestion import (
@@ -17,23 +12,15 @@ from src.components.data_ingestion import (
 from src.components.feature_store import FeatureStore
 from src.logger import logging
 from src.exception import CustomException
+from config import FETCH_DAYS
 
 def run_feature_pipeline(use_hopsworks=False):
-    """
-    Run the feature pipeline:
-    1. Fetch raw data from APIs
-    2. Compute features
-    3. Store features in Feature Store
-    """
     try:
         logging.info("Starting feature pipeline...")
         
-        # Initialize Feature Store
         fs = FeatureStore(use_hopsworks=use_hopsworks)
-        
-        # Step 1: Fetch raw data
         today = date.today()
-        # Check if we need to backfill or just update
+        
         if fs.csv_path.exists():
             existing_features = fs.get_features()
             if not existing_features.empty:
@@ -51,7 +38,6 @@ def run_feature_pipeline(use_hopsworks=False):
         
         if start_date >= end_date:
             logging.info("Feature data already up to date, no new fetch required.")
-            print("Feature data already up to date.")
             return True
         
         logging.info(f"Fetching raw data from {start_date} to {end_date}")
@@ -62,7 +48,6 @@ def run_feature_pipeline(use_hopsworks=False):
             logging.warning("No raw data fetched")
             return False
         
-        # Merge dataframes
         if "datetime" not in pollutant_data.columns:
             pollutant_data["datetime"] = pd.to_datetime([])
         if "datetime" not in weather_data.columns:
@@ -74,7 +59,6 @@ def run_feature_pipeline(use_hopsworks=False):
             logging.warning("No merged raw data available")
             return False
         
-        # Step 2: Compute features
         logging.info("Computing features from raw data...")
         features_df = fs.compute_features(raw_data)
         
@@ -84,7 +68,6 @@ def run_feature_pipeline(use_hopsworks=False):
         
         logging.info(f"Computed {len(features_df)} feature records")
         
-        # Step 3: Store features in Feature Store
         logging.info("Storing features in Feature Store...")
         success = fs.store_features(features_df)
         
@@ -100,7 +83,6 @@ def run_feature_pipeline(use_hopsworks=False):
         raise CustomException(e, sys)
 
 if __name__ == "__main__":
-    # Load config to check if Hopsworks should be used
     from config import USE_HOPSWORKS
     run_feature_pipeline(use_hopsworks=USE_HOPSWORKS)
 

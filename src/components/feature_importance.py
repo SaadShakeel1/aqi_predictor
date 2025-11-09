@@ -1,6 +1,3 @@
-"""
-Feature importance analysis using SHAP and LIME
-"""
 import numpy as np
 import pandas as pd
 import joblib
@@ -9,7 +6,6 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 from typing import Dict, List, Optional, Union
 
-# SHAP and LIME imports
 try:
     import shap
     SHAP_AVAILABLE = True
@@ -24,19 +20,12 @@ except ImportError:
     LIME_AVAILABLE = False
 
 import logging
+import sys
 
 from src.exception import CustomException
 
 class FeatureImportanceAnalyzer:
-    """Analyze feature importance using SHAP and LIME"""
-    
     def __init__(self, model_path: Optional[str] = None):
-        """
-        Initialize the analyzer
-        
-        Args:
-            model_path: Path to the trained model (optional)
-        """
         self.model = None
         self.explainer = None
         self.lime_explainer = None
@@ -45,13 +34,13 @@ class FeatureImportanceAnalyzer:
             self.load_model(model_path)
     
     def load_model(self, model_path: str):
-        """Load a trained model"""
         try:
             self.model = joblib.load(model_path)
             logging.info(f"Loaded model from {model_path}")
         except Exception as e:
             logging.error(f"Failed to load model: {e}")
-            raise CustomException(e)
+            import sys
+            raise CustomException(e, sys)
     
     def create_shap_explainer(self, X_train: pd.DataFrame, model_type: str = "tree"):
         """
@@ -79,7 +68,7 @@ class FeatureImportanceAnalyzer:
             
         except Exception as e:
             logging.error(f"Failed to create SHAP explainer: {e}")
-            raise CustomException(e)
+            raise CustomException(e, sys)
     
     def create_lime_explainer(self, X_train: pd.DataFrame, mode: str = "classification"):
         """
@@ -105,7 +94,7 @@ class FeatureImportanceAnalyzer:
             
         except Exception as e:
             logging.error(f"Failed to create LIME explainer: {e}")
-            raise CustomException(e)
+            raise CustomException(e, sys)
     
     def compute_shap_values(self, X_test: pd.DataFrame, sample_size: int = 100) -> np.ndarray:
         """
@@ -131,7 +120,7 @@ class FeatureImportanceAnalyzer:
             
         except Exception as e:
             logging.error(f"Failed to compute SHAP values: {e}")
-            raise CustomException(e)
+            raise CustomException(e, sys)
     
     def get_feature_importance_summary(self, shap_values: np.ndarray, X_sample: pd.DataFrame) -> pd.DataFrame:
         """
@@ -163,7 +152,7 @@ class FeatureImportanceAnalyzer:
             
         except Exception as e:
             logging.error(f"Failed to create feature importance summary: {e}")
-            raise CustomException(e)
+            raise CustomException(e, sys)
     
     def explain_instance_lime(self, instance: pd.Series, num_features: int = 10) -> Dict:
         """
@@ -196,7 +185,7 @@ class FeatureImportanceAnalyzer:
             
         except Exception as e:
             logging.error(f"Failed to create LIME explanation: {e}")
-            raise CustomException(e)
+            raise CustomException(e, sys)
     
     def plot_shap_summary(self, shap_values: np.ndarray, X_sample: pd.DataFrame, save_path: Optional[str] = None):
         """
@@ -229,7 +218,7 @@ class FeatureImportanceAnalyzer:
             
         except Exception as e:
             logging.error(f"Failed to plot SHAP summary: {e}")
-            raise CustomException(e)
+            raise CustomException(e, sys)
     
     def plot_feature_importance_bar(self, importance_df: pd.DataFrame, top_n: int = 15, save_path: Optional[str] = None):
         """
@@ -265,7 +254,7 @@ class FeatureImportanceAnalyzer:
             
         except Exception as e:
             logging.error(f"Failed to plot feature importance bar chart: {e}")
-            raise CustomException(e)
+            raise CustomException(e, sys)
     
     def save_importance_results(self, importance_df: pd.DataFrame, output_dir: str = "models/feature_importance"):
         """
@@ -291,7 +280,7 @@ class FeatureImportanceAnalyzer:
             
         except Exception as e:
             logging.error(f"Failed to save feature importance results: {e}")
-            raise CustomException(e)
+            raise CustomException(e, sys)
     
     def run_complete_analysis(self, X_train: pd.DataFrame, X_test: pd.DataFrame, 
                             model_type: str = "tree", output_dir: str = "models/feature_importance"):
@@ -331,7 +320,7 @@ class FeatureImportanceAnalyzer:
             
         except Exception as e:
             logging.error(f"Failed to run complete feature importance analysis: {e}")
-            raise CustomException(e)
+            raise CustomException(e, sys)
 
 # Convenience function for easy integration with training pipeline
 def analyze_model_features(model_path: str, X_train: pd.DataFrame, X_test: pd.DataFrame, 

@@ -1,245 +1,110 @@
-# Air Quality Index (AQI) Prediction Project
+# AQI Predictor
 
-A machine learning project to predict Air Quality Index (AQI) using weather and pollutant data with an interactive Streamlit dashboard.
+End-to-end Air Quality Index prediction system. Predicts AQI for the next 3 days with automated pipelines, feature store integration, and interactive dashboard.
 
-## 🚀 Quick Start
+## Quick Start
 
 ### Prerequisites
-- Python 3.8+
+- Python 3.8-3.11
 - pip
+- Windows OS
 
 ### Installation
 
-1. **Clone the repository:**
+1. Clone repository:
 ```bash
 git clone <repository-url>
-cd data_science_project
+cd air_quality_index_predictor
 ```
 
-2. **Create and activate virtual environment:**
+2. Create virtual environment:
 ```bash
 python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
+venv\Scripts\activate
 ```
 
-3. **Install dependencies:**
+3. Install dependencies:
 ```bash
 pip install -r requirements.txt
 ```
 
-4. **Install the package:**
+4. Configure environment:
+   - Copy `.env.example` to `.env`
+   - Add API keys:
+     ```
+     OPENWEATHER_API_KEY=your_key
+     HOPSWORKS_API_KEY=your_key
+     HOPSWORKS_PROJECT_NAME=your_project
+     USE_HOPSWORKS=true
+     LATITUDE=your_latitude
+     LONGITUDE=your_longitude
+     ```
+
+## Running the App
+
+1. Train models (if needed):
 ```bash
-pip install -e .
+python src\pipeline\training_pipeline.py
 ```
 
-## 📊 Running the Streamlit App
-
-### Step 1: Verify Models Exist
-
-Check if trained models are available:
-```bash
-python check_models.py
-```
-
-If models are missing, you need to train them first (see Training Models section below).
-
-### Step 2: Run the App
-
+2. Run app:
 ```bash
 streamlit run app.py
 ```
 
-The app will automatically open in your browser at `http://localhost:8501`
+App opens at `http://localhost:8501`
 
-### Using the App
+## Running Pipelines
 
-1. **Enter Pollutant Values** (in sidebar):
-   - CO (Carbon Monoxide) - µg/m³
-   - NO (Nitric Oxide) - µg/m³
-   - NO₂ (Nitrogen Dioxide) - µg/m³
-   - O₃ (Ozone) - µg/m³
-   - SO₂ (Sulfur Dioxide) - µg/m³
-   - PM₂.₅ (Fine Particles) - µg/m³
-   - PM₁₀ (Coarse Particles) - µg/m³
-   - NH₃ (Ammonia) - µg/m³
-
-2. **Set Date and Time**:
-   - Year, Month, Day, Hour
-
-3. **Click "🔮 Predict AQI"** to get predictions
-
-### App Features
-
-- ✅ Real-time AQI prediction (regression)
-- ✅ AQI category classification (Good/Satisfactory/Moderate/Poor/Very Poor)
-- ✅ Health alerts for hazardous levels
-- ✅ Probability distributions
-- ✅ Feature importance visualization
-- ✅ Color-coded AQI categories
-
-## 🎯 Training Models
-
-If models don't exist, train them first:
-
-1. **Open the training notebook:**
+Feature Pipeline:
 ```bash
-jupyter notebook notebook/Model_Training.ipynb
+python src\pipeline\feature_pipeline.py
 ```
 
-2. **Run all cells** (Cell → Run All)
-
-3. **Wait for completion** (5-15 minutes)
-
-4. **Verify models were created:**
+Training Pipeline:
 ```bash
-python check_models.py
+python src\pipeline\training_pipeline.py
 ```
 
-Required model files:
-- `final_classifier.pkl`
-- `final_regressor.pkl`
-- `scaler.pkl`
-- `reg_scaler.pkl`
-
-## 📁 Project Structure
+## Project Structure
 
 ```
-data_science_project/
-├── app.py                      # Streamlit dashboard
-├── check_models.py             # Helper to verify models
-├── config.py                   # Configuration (for future use)
-├── requirements.txt            # Python dependencies
-├── setup.py                    # Package setup
-│
-├── src/                        # Source code utilities
-│   ├── logger.py               # Logging (used by data collection)
-│   ├── exception.py            # Exception handling (used by data collection)
-│   ├── components/              # (for future use)
-│   └── pipeline/               # (for future use)
-│
-└── notebook/                   # Notebooks and data
-    ├── EDA_AQI.ipynb          # Exploratory Data Analysis
-    ├── Model_Training.ipynb   # Model training
-    ├── data/
-    │   ├── data_collection.py # Data fetching script
-    │   └── merged_aqi_data.csv # Dataset
-    ├── models/                 # Trained models (.pkl files)
-    └── output/                 # Results and visualizations
+air_quality_index_predictor/
+├── src/
+│   ├── components/
+│   └── pipeline/
+├── notebook/
+├── app.py
+├── config.py
+└── requirements.txt
 ```
 
-## 🔧 Data Collection
+## Configuration
 
-To fetch new data:
+All settings in `config.py` and `.env`:
+- API keys (OpenWeather, Hopsworks)
+- Location coordinates
+- Feature store settings
 
-```bash
-python notebook/data/data_collection.py
-```
+## Features
 
-This will:
-- Fetch data from Open-Meteo and OpenWeather APIs
-- Merge data from both sources
-- Save to `notebook/data/merged_aqi_data.csv`
-- Only fetch new data (incremental updates)
+- Real-time AQI prediction (3-day forecast)
+- Feature Store (Hopsworks or CSV)
+- Model Registry
+- Automated CI/CD
+- Interactive dashboard
+- AQI alerts
+- Feature importance (SHAP)
 
-## 📚 Features
+## Troubleshooting
 
-### Data Collection
-- Fetches from Open-Meteo Air Quality API
-- Fetches from OpenWeather Air Pollution API
-- Merges and deduplicates data
-- Incremental updates
+Models not found:
+- Run: `python src\pipeline\training_pipeline.py`
 
-### Model Training
-- **Classification Models**: Decision Tree, KNN, Logistic Regression, Naive Bayes, Random Forest, Gradient Boosting, LightGBM, XGBoost
-- **Regression Model**: Gradient Boosting Regressor
-- Hyperparameter tuning with Optuna
-- SMOTE for class imbalance handling
-- Model evaluation with multiple metrics
+Hopsworks connection failed:
+- Check API key in `.env`
+- Verify Python version (3.8-3.11)
+- System uses CSV fallback automatically
 
-### Exploratory Data Analysis
-- Data overview and missing value analysis
-- AQI distribution and trends
-- Pollutant correlation analysis
-- Temporal patterns (hourly, monthly, seasonal)
-- Outlier detection
-
-## 🛠️ Troubleshooting
-
-### Models Not Found
-**Error:** `Model file not found`
-
-**Solution:**
-1. Train models: `jupyter notebook notebook/Model_Training.ipynb`
-2. Run all cells
-3. Verify: `python check_models.py`
-
-### ModuleNotFoundError
-**Error:** `No module named 'streamlit'`
-
-**Solution:**
-```bash
-pip install -r requirements.txt
-```
-
-### Port Already in Use
-**Error:** Port 8501 is already in use
-
-**Solution:**
-```bash
-streamlit run app.py --server.port 8502
-```
-
-## 📝 Dependencies
-
-Key dependencies:
-- `streamlit` - Web dashboard
-- `pandas`, `numpy` - Data processing
-- `scikit-learn`, `xgboost`, `lightgbm` - Machine learning
-- `joblib` - Model serialization
-- `matplotlib`, `seaborn` - Visualization
-
-See `requirements.txt` for complete list.
-
-## 🎓 Model Information
-
-- **Classification**: Predicts AQI category (1-5)
-- **Regression**: Predicts continuous AQI value
-- **Features**: CO, NO, NO₂, O₃, SO₂, PM₂.₅, PM₁₀, NH₃, Year, Month, Day, Hour
-- **Best Models**: XGBoost (classification), Gradient Boosting (regression)
-
-## 🔐 Authentication & Setup
-
-**Quick Answer**: 
-- ✅ **No login required** for local usage (CSV fallback works)
-- ⚠️ **Hopsworks**: Optional - requires Python 3.12 and API key
-- ⚠️ **GitHub Actions**: Optional - requires GitHub account + secrets
-- ✅ **OpenWeather API**: Required for fetching new data (configured in `.env`)
-
-**API Keys**: Set in `.env` file:
-- `OPENWEATHER_API_KEY`: Required for data collection
-- `HOPSWORKS_API_KEY`: Optional (for cloud Feature Store)
-
-## 📄 License
-
-This project is for educational purposes.
-
-## 👤 Author
-
-Saad
-
----
-
-**Quick Command Reference:**
-```bash
-# Check models
-python check_models.py
-
-# Run app
-streamlit run app.py
-
-# Train models (if needed)
-jupyter notebook notebook/Model_Training.ipynb
-
-# Collect data
-python notebook/data/data_collection.py
-```
+Missing dependencies:
+- Reinstall: `pip install -r requirements.txt`

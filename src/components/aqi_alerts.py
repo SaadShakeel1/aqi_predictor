@@ -1,6 +1,3 @@
-"""
-AQI Alert System for hazardous air quality conditions
-"""
 import pandas as pd
 import numpy as np
 from datetime import datetime, timedelta
@@ -8,16 +5,16 @@ from typing import Dict, List, Optional, Tuple
 from dataclasses import dataclass
 from enum import Enum
 import smtplib
-from email.mime.text import MimeText
-from email.mime.multipart import MimeMultipart
+from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
 import json
 from pathlib import Path
 
 from src.logger import logging
 from src.exception import CustomException
+import sys
 
 class AQICategory(Enum):
-    """AQI categories based on OpenWeather API"""
     GOOD = 1
     FAIR = 2
     MODERATE = 3
@@ -25,7 +22,6 @@ class AQICategory(Enum):
     VERY_POOR = 5
 
 class AlertLevel(Enum):
-    """Alert severity levels"""
     LOW = "low"
     MEDIUM = "medium"
     HIGH = "high"
@@ -33,7 +29,6 @@ class AlertLevel(Enum):
 
 @dataclass
 class AlertRule:
-    """Alert rule configuration"""
     name: str
     aqi_threshold: int
     duration_hours: int
@@ -43,7 +38,6 @@ class AlertRule:
 
 @dataclass
 class Alert:
-    """Alert instance"""
     id: str
     rule_name: str
     alert_level: AlertLevel
@@ -72,32 +66,34 @@ class AQIALertSystem:
         self._load_config()
     
     def _load_default_rules(self):
-        """Load default alert rules"""
+        """Load default alert rules
+        Note: aqi_threshold uses actual AQI values (0-500+), not categories (1-5)
+        """
         self.alert_rules = [
             AlertRule(
                 name="Moderate AQI Alert",
-                aqi_threshold=3,
+                aqi_threshold=101,  # AQI value 101-200 (Moderate category)
                 duration_hours=2,
                 alert_level=AlertLevel.LOW,
-                message="AQI has reached moderate levels (AQI ≥ 3). Consider limiting outdoor activities if you have respiratory conditions."
+                message="AQI has reached moderate levels (101-200). Consider limiting outdoor activities if you have respiratory conditions."
             ),
             AlertRule(
                 name="Poor AQI Alert",
-                aqi_threshold=4,
+                aqi_threshold=201,  # AQI value 201-300 (Poor category)
                 duration_hours=1,
                 alert_level=AlertLevel.MEDIUM,
-                message="AQI has reached poor levels (AQI ≥ 4). Reduce outdoor activities, especially for sensitive groups."
+                message="AQI has reached poor levels (201-300). Reduce outdoor activities, especially for sensitive groups."
             ),
             AlertRule(
                 name="Very Poor AQI Alert",
-                aqi_threshold=5,
+                aqi_threshold=301,  # AQI value >300 (Very Poor category)
                 duration_hours=1,
                 alert_level=AlertLevel.HIGH,
-                message="AQI has reached very poor levels (AQI ≥ 5). Avoid outdoor activities. Sensitive groups should stay indoors."
+                message="AQI has reached very poor levels (>300). Avoid outdoor activities. Sensitive groups should stay indoors."
             ),
             AlertRule(
                 name="Hazardous AQI Spike",
-                aqi_threshold=4.5,
+                aqi_threshold=250,  # High AQI threshold for spike detection
                 duration_hours=0.5,
                 alert_level=AlertLevel.CRITICAL,
                 message="Rapid AQI increase detected! Air quality has deteriorated significantly in a short time."
@@ -158,7 +154,7 @@ class AQIALertSystem:
             
         except Exception as e:
             logging.error(f"Failed to save AQI alert configuration: {e}")
-            raise CustomException(e)
+            raise CustomException(e, sys)
     
     def check_alerts(self, current_aqi: float, timestamp: datetime) -> List[Alert]:
         """
@@ -209,7 +205,7 @@ class AQIALertSystem:
             
         except Exception as e:
             logging.error(f"Failed to check alerts: {e}")
-            raise CustomException(e)
+            raise CustomException(e, sys)
     
     def _get_active_alert(self, rule_name: str) -> Optional[Alert]:
         """Get active alert for a rule"""
@@ -296,7 +292,7 @@ class AQIALertSystem:
         """
         try:
             # Create message
-            msg = MimeMultipart()
+            msg = MIMEMultipart()
             msg['From'] = smtp_config['sender']
             msg['To'] = ', '.join(recipients)
             msg['Subject'] = f"AQI Alert: {alert.rule_name}"
@@ -315,7 +311,7 @@ Time: {alert.timestamp.strftime('%Y-%m-%d %H:%M:%S')}
 This is an automated alert from the AQI Prediction System.
 """
             
-            msg.attach(MimeText(body, 'plain'))
+            msg.attach(MIMEText(body, 'plain'))
             
             # Send email
             with smtplib.SMTP(smtp_config['host'], smtp_config['port']) as server:
